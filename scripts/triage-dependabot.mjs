@@ -12,6 +12,11 @@
  * there stays open for a human, even if it looks absent from the bundle. Dependabot
  * reopens a dismissed alert by itself if the package later becomes reachable.
  *
+ * Run by hand from the repository root. DRY_RUN=true reports only; without it the
+ * script dismisses:
+ *
+ *   GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=rmccorkl/TubeSage DRY_RUN=true node scripts/triage-dependabot.mjs
+ *
  * Env: GH_TOKEN (required), GITHUB_REPOSITORY (required), DRY_RUN=true to report only.
  */
 
@@ -21,25 +26,11 @@ import { existsSync, readFileSync, appendFileSync } from 'node:fs';
 const token = process.env.GH_TOKEN;
 const repo = process.env.GITHUB_REPOSITORY;
 const dryRun = process.env.DRY_RUN === 'true';
-// Whether a dedicated PAT is configured. The built-in GITHUB_TOKEN cannot reach the
-// Dependabot alerts API, so without a PAT this job SKIPS rather than fails - a failing
-// scheduled job emails the owner every week, which is the noise this workflow exists
-// to remove. With a PAT present, a 403 is a real misconfiguration and does fail.
-const hasPat = process.env.HAS_PAT === 'true';
 
 function exitOn403(what) {
-    if (!hasPat) {
-        console.log(
-            `Skipping: the built-in GITHUB_TOKEN cannot ${what} Dependabot alerts (HTTP 403).\n` +
-            'Add a fine-grained PAT with "Dependabot alerts: read and write" as the\n' +
-            'DEPENDABOT_TRIAGE_TOKEN repository secret to enable triage.'
-        );
-        process.exit(0);
-    }
     console.error(
-        `HTTP 403 trying to ${what} Dependabot alerts, with DEPENDABOT_TRIAGE_TOKEN set.\n` +
-        'Check the token has repository permission "Dependabot alerts: read and write",\n' +
-        'covers this repository, and has not expired.'
+        `HTTP 403 trying to ${what} Dependabot alerts. ` +
+        'The token needs permission to read and write Dependabot alerts.'
     );
     process.exit(1);
 }
@@ -122,7 +113,7 @@ for (const { number, name } of dismiss) {
             dismissed_comment:
                 `${name} is absent from TubeSage's production dependency tree, so it is not ` +
                 'part of the bundled plugin and no vulnerable code reaches users. ' +
-                'Dismissed automatically by .github/workflows/dependabot-triage.yml.',
+                'Dismissed by scripts/triage-dependabot.mjs.',
         }),
     });
     if (res.status === 403) exitOn403('dismiss');
